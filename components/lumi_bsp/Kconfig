@@ -1,0 +1,27 @@
+menu "LUMI Board Support"
+
+    config LUMI_HARDWARE_MODEL
+        string "Hardware model"
+        default "LUMI_IGC"
+        help
+            Hardware model name, checked by lumi_check_hw_sw_compatibility().
+
+    choice LUMI_HARDWARE_REVISION
+        prompt "Hardware revision"
+        default LUMI_HW_V0_4
+        help
+            Select the PCB revision this firmware is built for.
+
+        config LUMI_HW_V0_3
+            bool "V0.3"
+        config LUMI_HW_V0_4
+            bool "V0.4"
+    endchoice
+
+    # Hidden option (no prompt): its string value comes from the choice above
+    config LUMI_HARDWARE_VERSION
+        string
+        default "V0.3" if LUMI_HW_V0_3
+        default "V0.4" if LUMI_HW_V0_4
+
+endmenu

@@ -1,17 +1,37 @@
-# ESP32-S3-WROOM-2-N32R16V: 32 MB octal flash, 16 MB octal PSRAM (both 1.8 V)
+# ---------------------------------------------------------------------------
+# Committed, shared build defaults - safe to commit, contains NO secrets.
+#
+# This file seeds a fresh 'sdkconfig' on first build / 'idf.py set-target'.
+# It is intentionally hand-maintained right now (no ESP-IDF toolchain was
+# available to run 'idf.py save-defconfig' when this file was created).
+# Once you have ESP-IDF set up, running:
+#     idf.py save-defconfig
+# will regenerate this file precisely from your local 'sdkconfig' (minus
+# anything that still equals the Kconfig tool default).
+# ---------------------------------------------------------------------------
+
+# --- Board / target -----------------------------------------------------
 CONFIG_IDF_TARGET="esp32s3"
-CONFIG_ESPTOOLPY_OCT_FLASH=y
-CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y
-CONFIG_SPIRAM=y
-CONFIG_SPIRAM_MODE_OCT=y
-CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
-CONFIG_FREERTOS_HZ=1000
+CONFIG_ESPTOOLPY_FLASHSIZE_2MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="2MB"
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
 
-# STEVAL: R25 fitted -> on-board 12 MHz oscillator disabled, ESP supplies AP_CLK
-CONFIG_VL53L9_APCLK_FROM_ESP=y
-CONFIG_VL53L9_APCLK_HZ=10000000
+# --- MVP Sensor Device Configuration (see main/Kconfig.projbuild) -------
+# WLAN- und MQTT-Passwort werden bewusst LEER gelassen - siehe Kconfig-Hilfe.
+# Vor dem ersten Flashen: `idf.py menuconfig` -> "MVP Sensor Device Configuration"
+# und dort die echten Zugangsdaten lokal eintragen (landen nur in 'sdkconfig',
+# NICHT in dieser Datei).
+CONFIG_MVP_WIFI_SSID=""
+CONFIG_MVP_WIFI_PASSWORD=""
 
-# Console on the native USB port (USB-Serial/JTAG, /dev/ttyACM0). It runs at USB speed,
-# so 54x42 hex frames (~9 KB) are not throttled. With the UART as primary console every
-# frame was also pushed through UART0 at 115200 baud, which capped the stream at ~1 fps.
-CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_LUMI_HW_V0_4=y
+
+CONFIG_MVP_MQTT_URI="mqtts://app.lumisystems.de:8883"
+CONFIG_MVP_MQTT_CLIENT_ID="lumi-lift-002"
+CONFIG_MVP_MQTT_USERNAME="lumi-lift-002"
+CONFIG_MVP_MQTT_PASSWORD=""
+CONFIG_MVP_MQTT_DEVICE_ID="lumi-lift-002"
+
+CONFIG_MVP_FIRMWARE_VERSION="0.0.0"
+CONFIG_MVP_NUMBER_OF_FLOORS=5
+CONFIG_MVP_FLOOR_HEIGHT_CM=400

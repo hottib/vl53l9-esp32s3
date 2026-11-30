@@ -1,0 +1,18 @@
+idf_component_register(
+    SRCS "src/barometer_module.c"
+         "src/imu_module.c"
+         "src/tof_module.c"
+         "src/sensor_events.c"
+    INCLUDE_DIRS "include"
+    REQUIRES "sensor-bme690"
+             "sensor-vl53l8cx"
+             "sensor-lsm6dsox"
+             "telemetry"
+             "lumi_bsp"
+             "bus-diagnostics"
+             "esp_event"
+             "esp_timer"
+             "freertos"
+    PRIV_REQUIRES "log"
+                  "nvs_flash"
+)

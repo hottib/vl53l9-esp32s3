@@ -1,0 +1,10 @@
+idf_component_register(
+    SRCS
+        "test_main.c"
+        "test_telemetry_queue.c"
+    INCLUDE_DIRS
+        "."
+    REQUIRES
+        "telemetry"
+        "unity"
+)

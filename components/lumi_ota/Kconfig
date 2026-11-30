@@ -1,0 +1,28 @@
+menu "OTA Configuration"
+
+config LUMI_OTA_RECV_TIMEOUT
+    int "OTA receive timeout"
+    default 5000
+    help
+        Maximum time to wait for receiving data from the OTA server in ms.
+
+config LUMI_OTA_BUF_SIZE
+    int "OTA buffer size"
+    default 1024
+    range 1024 65536
+    help
+        Buffer size for OTA data transfers in bytes.
+
+config LUMI_SKIP_COMMON_NAME_CHECK
+    bool "Skip server certificate CN fieldcheck"
+    default n
+    help
+        This allows you to skip the validation of OTA server certificate CN field.
+
+config LUMI_SKIP_VERSION_CHECK
+    bool "Skip firmware version check"
+    default n
+    help
+        This allows you to skip the firmware version check.
+
+endmenu

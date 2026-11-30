@@ -1,0 +1,11 @@
+menu "BMP580 pressure sensor"
+
+config SENSOR_BMP580_EXAMPLE
+    bool "Build BMP580 driver example"
+    default n
+    help
+        Builds examples/bmp580_example.c into the component. It provides
+        bmp580_example_run(), a short functional test of the driver
+        (init, forced mode, normal mode, INT pin) with PASS/FAIL output.
+
+endmenu

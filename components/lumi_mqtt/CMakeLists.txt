@@ -1,0 +1,18 @@
+idf_component_register(
+    SRCS "src/mqtt.c"
+         "src/mqtt_payload.c"
+         "src/mqtt_cmd_sensors.c"
+         "src/mqtt_cmd_tof.c"
+         "src/mqtt_cmd_imu.c"
+         "src/mqtt_cmd_system.c"
+    INCLUDE_DIRS "include"
+    PRIV_INCLUDE_DIRS "src"
+    REQUIRES "telemetry"
+             "freertos"
+    PRIV_REQUIRES "floor-predictor"
+                  "json"
+                  "mqtt"
+                  "mbedtls"
+                  "log"
+                  "esp_timer"
+)

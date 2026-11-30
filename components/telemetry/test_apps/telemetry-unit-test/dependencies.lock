@@ -1,0 +1,32 @@
+dependencies:
+  espressif/cmake_utilities:
+    component_hash: 351350613ceafba240b761b4ea991e0f231ac7a9f59a9ee901f751bddc0bb18f
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=4.1'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 0.5.3
+  espressif/esp-dsp:
+    component_hash: f750ee835c4a69203ae4a1d99834d486e8c2f7dd771b646911afd1903bd93acf
+    dependencies:
+    - name: idf
+      require: private
+      version: '>=4.2'
+    source:
+      registry_url: https://components.espressif.com/
+      type: service
+    version: 1.3.5
+  idf:
+    source:
+      type: idf
+    version: 5.5.1
+direct_dependencies:
+- espressif/cmake_utilities
+- espressif/esp-dsp
+- idf
+manifest_hash: f2a19f2bbe39ad07f30ee138bf5c48ae40a8b97b255401edb39f44092151f3cd
+target: esp32s3
+version: 2.0.0

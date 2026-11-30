@@ -1,0 +1,15 @@
+idf_component_register(
+    SRCS
+        "src/telemetry_queue.c"
+        "src/telemetry_time.c"
+    INCLUDE_DIRS
+        "include"
+    REQUIRES
+        "freertos"
+        "esp_timer"
+        "esp_common"
+        "log"
+        "lwip"
+        "sensor-vl53l8cx"
+        "lumi_presence"
+)

@@ -1,0 +1,2 @@
+version: "1.0.0"
+description: "ESP-IDF component wrapper for the ST VL53L8CX 8x8 multizone ToF sensor"
