@@ -11,5 +11,7 @@ CONFIG_FREERTOS_HZ=1000
 CONFIG_VL53L9_APCLK_FROM_ESP=y
 CONFIG_VL53L9_APCLK_HZ=10000000
 
-# 921600 baud: one 54x42 hex frame (~9 KB) per second needs > 115200
-CONFIG_ESP_CONSOLE_UART_BAUDRATE=921600
+# Console on the native USB port (USB-Serial/JTAG, /dev/ttyACM0). It runs at USB speed,
+# so 54x42 hex frames (~9 KB) are not throttled. With the UART as primary console every
+# frame was also pushed through UART0 at 115200 baud, which capped the stream at ~1 fps.
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y

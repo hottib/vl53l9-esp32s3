@@ -1,0 +1,42 @@
+# Two plane fitters, each on one half of the image (54 x 42 pixels at binning 2).
+# Change live with e.g.   ros2 param set /vl53l9_plane_1 roi_row_min 10
+#
+# ROI: cloud pixels, inclusive, row 0 = top row of the depth image, col 0 = left.
+# Validity volume: NOT set by hand. It is the ROI's viewing frustum (sensor FOV + ROI)
+#   cut to the global x range below, x measured in x_frame (vl53l9_link: x = forward).
+#   Only ROI points inside it are used for the plane fit.
+# mean x: average x of the plane inliers in x_frame.
+# x-z section: each plane cuts the x-z plane of x_frame (moved to y = section_y_m) in a line;
+#   reported as x at z = 0 and line angle against z, plus the differences between the planes.
+
+/**:
+  ros__parameters:
+    x_min_m: 2.03              # global x range (same for all plane fitters)
+    x_max_m: 2.3
+    x_frame: vl53l9_link
+    section_y_m: 0.0           # y offset of the x-z section plane (m, + = left in vl53l9_link)
+    inlier_threshold_m: 0.03   # max point-to-plane distance for RANSAC inliers
+    ransac_iterations: 200
+    min_inliers: 20            # fewer inliers -> "no plane"
+    fov_h_deg: 55.0            # must match the driver
+    fov_v_deg: 42.0
+    plane_alpha: 0.45
+    volume_alpha: 0.12
+
+vl53l9_plane_1:
+  ros__parameters:
+    label: Plane 1
+    color: [0.1, 0.85, 0.3]   # green
+    roi_col_min: 0            # left half
+    roi_col_max: 26
+    roi_row_min: 0
+    roi_row_max: 41
+
+vl53l9_plane_2:
+  ros__parameters:
+    label: Plane 2
+    color: [1.0, 0.55, 0.1]   # orange
+    roi_col_min: 27           # right half
+    roi_col_max: 53
+    roi_row_min: 0
+    roi_row_max: 41

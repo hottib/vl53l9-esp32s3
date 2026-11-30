@@ -1,0 +1,21 @@
+vl53l9:
+  ros__parameters:
+    # Serial input (USB-Serial/JTAG of the ESP32-S3 DevKit; baud is ignored there)
+    port: /dev/ttyACM0
+    baud: 921600
+    # Set to a log file recorded with `tools/view_frames.py --log run.txt` to replay offline
+    replay_file: ''
+    replay_fps: 5.0
+
+    frame_id: vl53l9_optical_frame   # ROS optical convention: x right, y down, z forward
+    fov_h_deg: 55.0
+    fov_v_deg: 42.0
+    radial_distance: true    # true: zone value = distance along the ray, false: = depth (z)
+    flip_vertical: true      # firmware row 0 is the bottom row (UM3683)
+    flip_horizontal: false
+    min_range_m: 0.05
+    max_range_m: 8.0
+    organized: true          # 54x42 cloud with NaN holes; false = only valid points
+    publish_depth_image: true
+    publish_temperature: true
+    echo_esp_log: true       # forward ESP log lines to the ROS log

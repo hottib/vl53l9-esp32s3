@@ -19,6 +19,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "driver/gpio.h"
 #include "sdkconfig.h"
 #include "steval_hal.h"
@@ -186,8 +187,11 @@ static void __attribute__((unused)) frame_loop(uint8_t binning)
     uint8_t status[STATUS_LINE_BYTES];
     uint32_t timeout_ms = 2U * CONFIG_VL53L9_FRAME_PERIOD_MS + 200U;
     uint32_t misses = 0;
+    int64_t acc_wait = 0, acc_read = 0, acc_ack = 0, acc_emit = 0;
+    int nacc = 0;
 
     for (;;) {
+        int64_t t0 = esp_timer_get_time();
         uint8_t ready = 0;
         uint32_t t = 0;
         do {
@@ -206,10 +210,13 @@ static void __attribute__((unused)) frame_loop(uint8_t binning)
             continue;
         }
         misses = 0;
+        int64_t t1 = esp_timer_get_time();
 
         int r1 = vl53l9_read(&s_dev, STATUS_LINE_ADDR, status, sizeof(status));
         int r2 = vl53l9_read(&s_dev, DISTANCE_PLANE, (uint8_t *)s_raw, (uint32_t)w * h * 2U);
+        int64_t t2 = esp_timer_get_time();
         send_cmd(CMD_ACK_FRAME, 20);                 /* release the buffer for the next frame */
+        int64_t t3 = esp_timer_get_time();
         if (r1 || r2) continue;
 
         uint32_t fc = status[0] | (status[1] << 8) | (status[2] << 16) | ((uint32_t)status[3] << 24);
@@ -218,6 +225,14 @@ static void __attribute__((unused)) frame_loop(uint8_t binning)
             s_zones[i] = s_raw[i] & 0x7FFF;          /* drop main-range flag, raw (uncalibrated) mm */
         }
         emit_frame(fc, w, h, temp, s_zones);
+        int64_t t4 = esp_timer_get_time();
+        acc_wait += t1 - t0; acc_read += t2 - t1; acc_ack += t3 - t2; acc_emit += t4 - t3;
+        if (++nacc == 10) {
+            ESP_LOGI(TAG, "timing/frame [ms]: wait %.1f  i2c read %.1f  ack %.1f  emit %.1f",
+                     acc_wait / 1e4, acc_read / 1e4, acc_ack / 1e4, acc_emit / 1e4);
+            acc_wait = acc_read = acc_ack = acc_emit = 0;
+            nacc = 0;
+        }
     }
 }
 
