@@ -44,10 +44,10 @@ Visualization Manager:
         Min Value: 0
         Value: true
       Axis: Z
-      Channel Name: range
+      Channel Name: confidence
       Class: rviz_default_plugins/PointCloud2
       Color: 255; 255; 255
-      Color Transformer: Intensity
+      Color Transformer: RGB8
       Decay Time: 0
       Enabled: true
       Invert Rainbow: true

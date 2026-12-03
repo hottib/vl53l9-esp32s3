@@ -95,8 +95,16 @@
 
 // Ranging profile
 #define VL53L9_BINNING                      2               // 2=54x42, 6=18x14, 8=12x10, 24=4x4
-#define VL53L9_FRAME_PERIOD_MS              200             // 10..1000
-#define VL53L9_EXPOSURE_MS                  4               // 1..30
+#define VL53L9_FRAME_PERIOD_MS              60         // 10..1000
+#define VL53L9_EXPOSURE_MS                  30         // 1..30
+
+// 1 = also read the amplitude plane and print "#A,<frame>,<w>,<h>,<hex>" before each "#F" line
+// (doubles the I2C and serial load per frame). Host TNR uses it for its amplitude test.
+#define VL53L9_EMIT_AMPLITUDE               1
+
+// The "#C" OTP calibration line is printed after each sensor boot and then repeated every
+// N frames (4.7 KB each), so a host that connects later still gets it. 0 = only at boot.
+#define VL53L9_CALIB_REPEAT_FRAMES          50
 
 // Frame output on the console. V0.4 has native USB only (USB-Serial-JTAG / CDC, no baud
 // rate). Only relevant if the console is a UART: one 54x42 hex frame is ~9 KB, so 115200
@@ -527,22 +535,74 @@ out:
 
 /* ---------------------------------------------------------------------------
  * Frame output: "#F,<frame>,<w>,<h>,<temp_c>,<w*h x 4 hex digits>\n"
- * (identical to VL53L9onESP -> tools/view_frames.py)
+ * (as VL53L9onESP -> tools/view_frames.py, but bit 15 = long-range flag is kept)
+ * Optional "#A,<frame>,<w>,<h>,<hex>" amplitude line, once per boot "#C,<hex>" OTP data.
  * ------------------------------------------------------------------------- */
+static const char s_hx[] = "0123456789abcdef";
+
+static char *hex_u16(char *o, const uint16_t *v, int n)
+{
+    for (int i = 0; i < n; i++) {
+        uint16_t x = v[i];
+        *o++ = s_hx[(x >> 12) & 0xF]; *o++ = s_hx[(x >> 8) & 0xF];
+        *o++ = s_hx[(x >> 4) & 0xF];  *o++ = s_hx[x & 0xF];
+    }
+    return o;
+}
+
+/* Distance values keep bit 15 (long-range flag, STEP4/5; 0 = STEPC), the host masks it.
+ * With VL53L9_EMIT_AMPLITUDE the "#A" line (same layout, amplitude) comes first. */
 static void emit_frame(const vl53l9_frame_t *f)
 {
-    static const char hx[] = "0123456789abcdef";
-    int n = snprintf(s_line, 32, "#F,%" PRIu32 ",%u,%u,%d,",
-                     f->frame_counter, f->width, f->height, f->temperature_c);
-    char *o = s_line + n;
-    for (int i = 0; i < f->width * f->height; i++) {
-        uint16_t v = f->distance_mm[i];
-        *o++ = hx[(v >> 12) & 0xF]; *o++ = hx[(v >> 8) & 0xF];
-        *o++ = hx[(v >> 4) & 0xF];  *o++ = hx[v & 0xF];
+    const int zones = f->width * f->height;
+    int n;
+    char *o;
+    if (f->amplitude) {
+        n = snprintf(s_line, 32, "#A,%" PRIu32 ",%u,%u,", f->frame_counter, f->width, f->height);
+        o = hex_u16(s_line + n, f->amplitude, zones);
+        *o++ = '\n';
+        fwrite(s_line, 1, o - s_line, stdout);
+    }
+    n = snprintf(s_line, 32, "#F,%" PRIu32 ",%u,%u,%d,",
+                 f->frame_counter, f->width, f->height, f->temperature_c);
+    o = hex_u16(s_line + n, f->distance_mm, zones);
+    *o++ = '\n';
+    fwrite(s_line, 1, o - s_line, stdout);
+    fflush(stdout);
+}
+
+/* OTP calibration data for the host post-processing (TN1641):
+ * "#C,<2332 bytes as lowercase hex, read order>\n". Read once per boot (STANDBY only),
+ * then re-printed from the cache every VL53L9_CALIB_REPEAT_FRAMES frames, so a host that
+ * (re)connects after the boot still gets it. */
+static uint8_t s_calib[VL53L9_MODULE_CALIB_DATA_BYTES];
+static bool s_calib_valid = false;
+
+static void print_calib(void)
+{
+    if (!s_calib_valid) return;
+    _Static_assert(sizeof(s_line) >= 3 + 2 * VL53L9_MODULE_CALIB_DATA_BYTES + 1, "s_line too small");
+    char *o = s_line;
+    *o++ = '#'; *o++ = 'C'; *o++ = ',';
+    for (size_t i = 0; i < sizeof(s_calib); i++) {
+        *o++ = s_hx[s_calib[i] >> 4];
+        *o++ = s_hx[s_calib[i] & 0xF];
     }
     *o++ = '\n';
     fwrite(s_line, 1, o - s_line, stdout);
     fflush(stdout);
+}
+
+static void emit_calib(vl53l9_module_t *l9)
+{
+    esp_err_t err = vl53l9_module_get_calib_data(l9, s_calib);
+    s_calib_valid = (err == ESP_OK);
+    if (!s_calib_valid) {
+        ESP_LOGW(TAG_L9, "calibration data not read (%s), no #C line", esp_err_to_name(err));
+        return;
+    }
+    fflush(stdout);
+    print_calib();
 }
 
 static void console_set_baud(uint32_t baud)
@@ -573,18 +633,26 @@ static void vl53l9_task(void *arg)
     };
     const uint32_t timeout_ms = 2U * VL53L9_FRAME_PERIOD_MS + 200U;
     vl53l9_frame_t frame;
+    vl53l9_module_set_read_amplitude(l9, VL53L9_EMIT_AMPLITUDE);
 
     for (int attempt = 1;; attempt++) {
         ESP_LOGI(TAG_L9, "=== VL53L9 attempt %d ===", attempt);
         vl53l9_module_power_on(l9);                       // XSHUT low -> high, AP_CLK already running
 
-        if (vl53l9_module_boot(l9) == ESP_OK && vl53l9_module_start(l9, &rc) == ESP_OK) {
+        bool booted = vl53l9_module_boot(l9) == ESP_OK;
+        if (booted) emit_calib(l9);                       // STANDBY: OTP calibration -> "#C,..."
+        if (booted && vl53l9_module_start(l9, &rc) == ESP_OK) {
             uint32_t misses = 0;
+            uint32_t calib_frames = 0;
             while (misses < VL53L9_MAX_MISSED_FRAMES) {
                 esp_err_t err = vl53l9_module_read_frame(l9, timeout_ms, &frame);
                 if (err == ESP_OK) {
                     misses = 0;
                     emit_frame(&frame);
+                    if (VL53L9_CALIB_REPEAT_FRAMES > 0 && ++calib_frames >= VL53L9_CALIB_REPEAT_FRAMES) {
+                        calib_frames = 0;
+                        print_calib();
+                    }
                 } else if (err == ESP_ERR_TIMEOUT) {
                     misses++;
                     ESP_LOGW(TAG_L9, "no FRAME_READY within %" PRIu32 " ms (%" PRIu32 "/%d)",

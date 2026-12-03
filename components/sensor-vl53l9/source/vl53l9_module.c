@@ -56,7 +56,9 @@ struct vl53l9_module {
     uint16_t                width;
     uint16_t                height;
     uint32_t                frame_period_ms;
+    bool                    read_amplitude;
     uint16_t                plane[VL53L9_MODULE_MAX_ZONES];
+    uint16_t                amp[VL53L9_MODULE_MAX_ZONES];
 };
 
 /* ================================================================== */
@@ -465,17 +467,38 @@ esp_err_t vl53l9_module_read_frame(vl53l9_module_t *h, uint32_t timeout_ms, vl53
     const uint32_t zones = (uint32_t)h->width * h->height;
     int r1 = vl53l9_read(h, REG_STATUS_LINE, out->status_line, sizeof(out->status_line));
     int r2 = vl53l9_read(h, DISTANCE_PLANE, (uint8_t *)h->plane, zones * 2U);
+    int r3 = VL53L9_ERROR_NONE;
+    if (h->read_amplitude) {                           /* amplitude plane follows the distance plane */
+        r3 = vl53l9_read(h, (uint16_t)(DISTANCE_PLANE + zones * 2U), (uint8_t *)h->amp, zones * 2U);
+    }
     send_cmd(h, CMD_ACK_FRAME, 20);                    /* release the buffer for the next frame */
-    if (r1 != VL53L9_ERROR_NONE || r2 != VL53L9_ERROR_NONE) return ESP_FAIL;
+    if (r1 != VL53L9_ERROR_NONE || r2 != VL53L9_ERROR_NONE || r3 != VL53L9_ERROR_NONE) return ESP_FAIL;
 
     const uint8_t *s = out->status_line;
     out->frame_counter = (uint32_t)s[0] | ((uint32_t)s[1] << 8) | ((uint32_t)s[2] << 16) | ((uint32_t)s[3] << 24);
     out->temperature_c = (int16_t)(s[4] | (s[5] << 8));
-    for (uint32_t i = 0; i < zones; i++) {
-        h->plane[i] &= 0x7FFF;                         /* drop main-range flag (ESP32-S3 is LE) */
-    }
+    /* bit 15 (STEP4/5 long-range flag, 0 = STEPC) is kept; the host masks it */
     out->width  = h->width;
     out->height = h->height;
     out->distance_mm = h->plane;
+    out->amplitude   = h->read_amplitude ? h->amp : NULL;
     return ESP_OK;
+}
+
+void vl53l9_module_set_read_amplitude(vl53l9_module_t *h, bool enable)
+{
+    if (h) h->read_amplitude = enable;
+}
+
+esp_err_t vl53l9_module_get_calib_data(vl53l9_module_t *h, uint8_t *buf)
+{
+    if (!h || !buf) return ESP_ERR_INVALID_ARG;
+    uint8_t fsm = 0;
+    vl53l9_read8(h, REG_SYSTEM_FSM, &fsm);
+    if (fsm != FSM_STANDBY) {
+        ESP_LOGE(TAG, "calibration data needs STANDBY (FSM %u)", fsm);
+        return ESP_ERR_INVALID_STATE;
+    }
+    /* ST core switches to the fast clock, reads VL53L9_CALIB_DATA_SIZE bytes at 0x05CC, back to ext clock */
+    return st_ok(vl53l9_get_calib_data(h, buf), "get calib data") ? ESP_OK : ESP_FAIL;
 }

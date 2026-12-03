@@ -38,6 +38,42 @@ ros2 launch vl53l9_ros vl53l9.launch.py replay_file:=$PWD/run.txt   # log from v
 Parameters are in `src/vl53l9_ros/config/vl53l9.yaml` (FOV 55 x 42 deg, range limits,
 `flip_vertical` / `flip_horizontal` if the cloud appears mirrored, `organized`).
 
+## Post-processing pipeline (ST TN1641 block order)
+
+`vl53l9_ros/pipeline/` holds one class per block with a common interface (enable flag,
+parameters, `process(frame_state)`, `reset()`, `status()`); `vl53l9_node` only builds the
+pipeline, feeds the frames and publishes. All maps run in raw sensor order and in mm.
+
+| # | Block (prefix) | Default | What it does | ST-equivalent? |
+|---|---|---|---|---|
+| 1 | Calibration (`calib.`) | off | `mode: otp` ST OTP offsets, `mode: flat_field` our flat-field (Capture flat-field) | OTP decode = ST data; flat-field = ours |
+| 2 | TNR (`tnr.`) | off | 2 candidates per zone, flicker hold, motion reset | own implementation of the described idea |
+| 3 | Radial to perpendicular (`r2p.`) | on | rays from FOV, centre offset (opt. OTP residual), k1/k2 radial distortion; off = radial value used as depth | ST's lens model is not documented (only the OTP centre); ours with k1 = k2 = 0 equals the old projection |
+| 4 | Rate normalization (`rate.`) | off | rate = amplitude / (exposure_ms x reference map); reference = OTP 7x5 lens map or own capture | OTP lens map layout decoded by us (corr. 0.87 with measured vignetting); ambient part TODO (not streamed) |
+| 5 | Confidence (`conf.`) | off | temporal x spatial x signal (rate or amplitude) x flag; `threshold_scaler` like ST | ST threshold maps not documented: ours |
+| 6 | Reflectance (`refl.`) | off | k x rate x d^2 / cos(incidence), k from Calibrate reflectance on a known target; min / max flags | Lambertian model as described; constants ours |
+
+Every block has its own checkbox in the stats window Settings (in this order), all parameters
+apply live, and `/vl53l9/pipeline_status` has one entry per block with `enable`, `ms` and key
+stats. Captures (buttons in Settings, keep the sensor still):
+- **Capture flat-field**: flat wall / floor filling the view -> `~/.ros/vl53l9_flatfield.npy`.
+  Measured on a floor at ~2.3 m: plane RMS 4.6 -> 1.8 mm on frames not used for the capture;
+  the OTP offsets did not improve on the uncalibrated data there.
+- **Capture rate reference** (`rate.source: capture`): flat uniform target facing the sensor
+  -> `~/.ros/vl53l9_ref_amplitude.npy` (+ .json with distance and exposure).
+- **Calibrate reflectance**: target of reflectance `refl.ref_reflectance` (default 0.5) in the
+  centre -> `~/.ros/vl53l9_reflectance_cal.json`.
+Rate normalization and reflectance need amplitude frames (firmware `VL53L9_EMIT_AMPLITUDE 1`,
+`rate.exposure_ms` = `VL53L9_EXPOSURE_MS`); without them they pass through and report
+`active: false`.
+
+Outputs: `/vl53l9/points` fields x y z range confidence reflectance rgb (RViz: **Color
+Transformer RGB8**, colour from `conf.color_mode`: confidence | range | reflectance | none),
+`/vl53l9/depth` (perpendicular z with r2p on), `/vl53l9/amplitude`, `/vl53l9/reflectance`.
+Legacy parameter names `fov_h_deg`, `fov_v_deg`, `radial_distance` still work as aliases of
+`r2p.fov_h_deg`, `r2p.fov_v_deg`, `r2p.enable`. Confidence on the bench: raw temporal noise
+at ~2.3 m is ~7.5 mm, so with TNR off use `conf.temporal_sigma_mm` ~10.
+
 ## Plane fit in a pixel region
 
 Two independent fitters run, each on one half of the image: `vl53l9_plane_1` (green, left

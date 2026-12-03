@@ -8,14 +8,103 @@ vl53l9:
     replay_fps: 5.0
 
     frame_id: vl53l9_optical_frame   # ROS optical convention: x right, y down, z forward
-    fov_h_deg: 55.0
-    fov_v_deg: 42.0
-    radial_distance: true    # true: zone value = distance along the ray, false: = depth (z)
+    # fov_h_deg, fov_v_deg, radial_distance: legacy aliases of r2p.fov_h_deg, r2p.fov_v_deg,
+    # r2p.enable (still accepted, kept in sync)
     flip_vertical: true      # firmware row 0 is the bottom row (UM3683)
     flip_horizontal: false
-    min_range_m: 0.05
+    min_range_m: 0.05        # radial validity, applied in the r2p block (both modes)
     max_range_m: 8.0
     organized: true          # 54x42 cloud with NaN holes; false = only valid points
     publish_depth_image: true
     publish_temperature: true
     echo_esp_log: true       # forward ESP log lines to the ROS log
+
+    # ---- Post-processing pipeline (vl53l9_ros/pipeline, ST TN1641 block order):
+    #   1 Calibration (calib.*) -> 2 TNR (tnr.*) -> 3 Radial to perpendicular (r2p.*)
+    #   -> 4 Rate normalization (rate.*) -> 5 Confidence (conf.*) -> 6 Reflectance (refl.*)
+    # Each block: <prefix>.enable, own entry in /vl53l9/pipeline_status (enable, ms, stats).
+    # All parameters below (and the ones above except port, baud, replay_file) apply live,
+    # e.g. from the Settings window of stats_window or `ros2 param set /vl53l9 tnr.enable true`.
+    # Calibration, mode flat_field (default) or otp.
+    # Measured 2026-12-02 on a flat floor at ~2.3 m (central 80 % of zones, 60 frames):
+    #   no calibration RMS 4.56 mm; OTP offsets (best of all packings / signs / orientations)
+    #   no better (4.53 .. 5.2 mm, zone map uncorrelated with the residual); flat-field from
+    #   30 other frames 1.81 mm and the curvature gone. So OTP stays selectable, flat-field is
+    #   the default mode.
+    calib.enable: false
+    calib.mode: flat_field     # flat_field | otp
+    calib.flatfield_file: ~/.ros/vl53l9_flatfield.npy
+    calib.flatfield_frames: 30
+    calib.flatfield_max_mm: 100.0
+    calib.capture_flatfield: false   # trigger: set true to capture (Settings window button)
+    # OTP offsets: the firmware prints the 2332 OTP bytes after boot and every 50 frames ("#C,...")
+    calib.packing: auto        # bit packing of the S6 zone offsets: auto, lsb, msb
+    calib.sign: -1.0           # z_cal = z + sign * offset
+    calib.use_global: true
+    calib.use_zone: true
+    calib.file: ~/.ros/vl53l9_otp_calib.bin   # last #C is saved here and loaded at start
+    # Temporal noise reduction (2 candidates per pixel, flicker + motion handling)
+    tnr.enable: false
+    tnr.flicker_enable: true
+    tnr.max_counter: 16
+    tnr.std_factor_dist: 3.0
+    tnr.std_factor_amp: 3.0      # only used with VL53L9_EMIT_AMPLITUDE 1 in the firmware
+    tnr.noise_floor_mm: 2.0
+    tnr.noise_rel: 0.001
+    tnr.require_same_flag: true
+    tnr.flicker_hysteresis: 2
+    tnr.motion_min_counter: 4
+    tnr.motion_min_neighbors: 5
+    tnr.reset_memory: false
+
+    # ---- Per-zone confidence 0..1 (after calibration and TNR), see confidence.py
+    # product of temporal (EMA std), spatial (3x3 median), amplitude (#A only) and long-flag
+    # factors. Cloud fields "confidence" and "rgb" (RViz: Color Transformer RGB8).
+    # Note: raw temporal noise at ~2.3 m is ~7.5 mm, so with TNR off and temporal_sigma_mm 5
+    # most zones get a low temporal factor; use ~10 mm without TNR.
+    conf.enable: false
+    conf.color_mode: confidence  # confidence (red 0, yellow 0.5, green 1) | range | reflectance | none
+    conf.min_confidence: 0.0     # zones below are dropped from the cloud (and the plane fit)
+    conf.temporal_sigma_mm: 5.0
+    conf.temporal_alpha: 0.2
+    conf.jump_mm: 50.0
+    conf.spatial_mm: 15.0
+    conf.amp_ref: 500.0          # only used with VL53L9_EMIT_AMPLITUDE 1 in the firmware
+    conf.long_flag_factor: 1.0     # bit 15 = STEP4/5 measurement; set on ALL zones at 2-3 m on our bench
+    conf.threshold_scaler: 1.0   # ST conf-threshold-scaler: > 1 tightens all thresholds
+    # conf.color_mode also: reflectance (grey 0..refl.display_max)
+
+    # ---- 3 Radial to perpendicular (TN1641 sec. 6, our lens model, see pipeline/r2p.py)
+    r2p.enable: true             # false = bypass: radial value used as depth along the axis
+    r2p.fov_h_deg: 55.0          # effective focal length as FOV
+    r2p.fov_v_deg: 42.0
+    r2p.center_x_zones: 0.0      # optical centre offset (image x, + = right), zones
+    r2p.center_y_zones: 0.0      # (image y, + = down)
+    r2p.use_otp_center: false    # add the OTP residual offset (our sensor: -1.0 / 0 SPAD)
+    r2p.k1: 0.0                  # radial distortion (Brown), 0 = old projection
+    r2p.k2: 0.0
+    r2p.max_distance_m: 8.8      # perpendicular validity
+
+    # ---- 4 Rate normalization (TN1641 sec. 7): rate = amplitude / (exposure_ms * ref map)
+    # Needs amplitude frames (firmware VL53L9_EMIT_AMPLITUDE 1), else inactive (pass-through).
+    # Ambient is not streamed by the firmware: ambient rescaling / rate not implemented (TODO).
+    rate.enable: false
+    rate.source: otp             # otp = 7x5 OTP lens map, capture = own reference capture
+    rate.exposure_ms: 4.0        # must match VL53L9_EXPOSURE_MS in main/main.c
+    rate.ref_file: ~/.ros/vl53l9_ref_amplitude.npy
+    rate.ref_frames: 20
+    rate.capture_reference: false   # trigger (Settings: Capture rate reference)
+    rate.min_ref: 0.2
+
+    # ---- 6 Reflectance (TN1641 sec. 8): refl = k * rate * d^2 / cos(incidence)
+    refl.enable: false           # needs rate normalization
+    refl.use_incidence: true
+    refl.min_cos: 0.2
+    refl.ref_reflectance: 0.5    # reflectance of the calibration target
+    refl.cal_file: ~/.ros/vl53l9_reflectance_cal.json
+    refl.cal_frames: 20
+    refl.capture_calibration: false  # trigger (Settings: Calibrate reflectance)
+    refl.min_reflectance: 0.0    # ST minimum-reflectance (only once calibrated)
+    refl.max_reflectance: 0.0    # 0 = no upper limit
+    refl.reject_invalid: true    # flagged zones are dropped from the cloud
+    refl.display_max: 1.0        # white in conf.color_mode reflectance

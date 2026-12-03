@@ -1,12 +1,18 @@
 """Parsing and projection for the VL53L9 ESP32-S3 serial stream (no ROS imports).
 
-Firmware line format (one line per frame, other log lines are ignored):
+Firmware line formats (other log lines are ignored):
     #F,<frame>,<w>,<h>,<temp_c>,<w*h zones x 4 hex digits, MSB first>
-Zone values are raw distances in mm (bit 15 already stripped), 0 = no target.
-Zone (0, 0) is the bottom-left zone as seen from the sensor (UM3683).
+        bits 14..0 = raw radial distance in mm (0 = no target), bit 15 = long-range flag
+        (STEP4/5 target, 0 = STEPC). Older firmware strips bit 15 (flag always False).
+    #A,<frame>,<w>,<h>,<w*h x 4 hex digits>   amplitude plane (optional, before its #F)
+    #C,<2332 bytes x 2 hex digits>            OTP calibration data (TN1641), once per boot
+Zone (0, 0) is the bottom-left zone as seen from the sensor (UM3683); all planes are in
+this raw sensor order (row-major).
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
+
+CALIB_DATA_SIZE = 2332
 
 import numpy as np
 
@@ -17,7 +23,50 @@ class Frame:
     width: int
     height: int
     temp_c: int
-    mm: np.ndarray  # (height, width) uint16, row 0 = bottom row
+    mm: np.ndarray  # (height, width) uint16, row 0 = bottom row, bit 15 masked off
+    long_flag: np.ndarray = field(default=None)  # (height, width) bool, bit 15 of the raw value
+
+    def __post_init__(self):
+        if self.long_flag is None:
+            self.long_flag = np.zeros(self.mm.shape, dtype=bool)
+
+
+@dataclass
+class Amplitude:
+    frame: int
+    width: int
+    height: int
+    amp: np.ndarray  # (height, width) uint16, sensor order like Frame.mm
+
+
+def parse_calib_line(line: str) -> Optional[bytes]:
+    """'#C,<hex>' -> the 2332 raw OTP calibration bytes, else None."""
+    i = line.find('#C,')
+    if i < 0:
+        return None
+    try:
+        data = bytes.fromhex(line[i + 3:].strip())
+    except ValueError:
+        return None
+    return data if len(data) == CALIB_DATA_SIZE else None
+
+
+def parse_amp_line(line: str) -> Optional[Amplitude]:
+    i = line.find('#A,')
+    if i < 0:
+        return None
+    parts = line[i + 3:].strip().split(',')
+    if len(parts) != 4:
+        return None
+    try:
+        frame, w, h = (int(x) for x in parts[:3])
+        data = bytes.fromhex(parts[3])
+    except ValueError:
+        return None
+    if w <= 0 or h <= 0 or len(data) != w * h * 2:
+        return None
+    amp = np.frombuffer(data, dtype='>u2').astype(np.uint16).reshape(h, w)
+    return Amplitude(frame, w, h, amp)
 
 
 def parse_line(line: str) -> Optional[Frame]:
@@ -34,8 +83,8 @@ def parse_line(line: str) -> Optional[Frame]:
         return None
     if w <= 0 or h <= 0 or len(data) != w * h * 2:
         return None
-    mm = np.frombuffer(data, dtype='>u2').astype(np.uint16).reshape(h, w)
-    return Frame(frame, w, h, temp, mm)
+    raw = np.frombuffer(data, dtype='>u2').astype(np.uint16).reshape(h, w)
+    return Frame(frame, w, h, temp, raw & 0x7FFF, (raw >> 15).astype(bool))
 
 
 def zone_rays(width: int, height: int, fov_h_deg: float, fov_v_deg: float,

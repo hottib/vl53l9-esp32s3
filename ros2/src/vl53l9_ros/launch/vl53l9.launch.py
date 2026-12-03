@@ -50,6 +50,7 @@ def generate_launch_description():
         arguments=['--frame-id', 'vl53l9_link', '--child-frame-id', 'vl53l9_optical_frame',
                    '--roll', '-1.5707963', '--pitch', '0', '--yaw', '-1.5707963'],
     )
+    plane_names = ('vl53l9_plane_1', 'vl53l9_plane_2')   # node names, also in plane_fit.yaml
     planes = [
         Node(
             package='vl53l9_ros', executable='plane_fit_node', name=name,
@@ -57,11 +58,13 @@ def generate_launch_description():
             remappings=[('points', '/vl53l9/points')],
             condition=IfCondition(LaunchConfiguration('plane_fit')),
         )
-        for name in ('vl53l9_plane_1', 'vl53l9_plane_2')
+        for name in plane_names
     ]
     stats_window = Node(
         package='vl53l9_ros', executable='stats_window', name='vl53l9_stats_window',
-        parameters=[{'stats_topics': ['/vl53l9_plane_1/stats', '/vl53l9_plane_2/stats']}],
+        parameters=[{'stats_topics': [f'/{n}/stats' for n in plane_names],
+                     'param_nodes': ['/vl53l9'] + [f'/{n}' for n in plane_names],
+                     'pipeline_status_topic': '/vl53l9/pipeline_status'}],
         condition=IfCondition(LaunchConfiguration('plane_fit')),
     )
     rviz = Node(

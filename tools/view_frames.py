@@ -56,7 +56,7 @@ def parse_line(line: str):
 def decode(raw: np.ndarray, valid_bit: bool, max_mm: float):
     """raw u16 -> float mm with NaN for invalid zones."""
     if not valid_bit:
-        mm = raw.astype(np.float32)
+        mm = (raw & 0x7FFF).astype(np.float32)   # bit 15 = long-range flag, not distance
     else:
         valid = (raw & 0x8000) != 0
         mm = (raw & 0x7FFF).astype(np.float32)

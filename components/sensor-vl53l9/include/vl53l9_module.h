@@ -19,7 +19,8 @@
  * Frame layout while streaming (UM3683):
  *   0x0028 : 100-byte status line (frame counter, temperature, error code, ...)
  *   0x1800 : distance plane, w*h u16 LE, bits 14..0 = raw distance (~mm, before ST's
- *            per-zone calibration), bit 15 = main-range flag (masked off here)
+ *            per-zone calibration), bit 15 = long-range flag (STEP4/5, 0 = STEPC), kept
+ *   0x1800 + w*h*2 : amplitude plane, same size, u16 LE (only read if enabled)
  *   Zone (0,0) is bottom left.
  */
 
@@ -41,6 +42,7 @@ extern "C" {
 #define VL53L9_MODULE_MAX_H              42U
 #define VL53L9_MODULE_MAX_ZONES          (VL53L9_MODULE_MAX_W * VL53L9_MODULE_MAX_H)
 #define VL53L9_MODULE_STATUS_LINE_BYTES  100U
+#define VL53L9_MODULE_CALIB_DATA_BYTES   2332U          /* = VL53L9_CALIB_DATA_SIZE    */
 
 /* Supply configuration reported to the ST core (STEVAL: AVDD 2.8 V, IOVDD 1.8 V) */
 #define VL53L9_MODULE_VDDA_2V8   0U
@@ -83,7 +85,9 @@ typedef struct {
     int16_t         temperature_c;
     uint16_t        width;
     uint16_t        height;
-    const uint16_t *distance_mm;        /**< width*height values, raw uncalibrated mm */
+    const uint16_t *distance_mm;        /**< width*height values, raw uncalibrated mm,
+                                             bit 15 = long-range flag (mask 0x7FFF for mm) */
+    const uint16_t *amplitude;          /**< width*height values, NULL unless enabled  */
     uint8_t         status_line[VL53L9_MODULE_STATUS_LINE_BYTES];
 } vl53l9_frame_t;
 
@@ -118,6 +122,15 @@ esp_err_t vl53l9_module_stop(vl53l9_module_t *h);
  * @return ESP_OK, ESP_ERR_TIMEOUT if no frame within timeout_ms, ESP_FAIL on I2C errors.
  */
 esp_err_t vl53l9_module_read_frame(vl53l9_module_t *h, uint32_t timeout_ms, vl53l9_frame_t *out);
+
+/** @brief Also read the amplitude plane in vl53l9_module_read_frame() (default off). */
+void vl53l9_module_set_read_amplitude(vl53l9_module_t *h, bool enable);
+
+/**
+ * @brief Read the OTP calibration data (VL53L9_MODULE_CALIB_DATA_BYTES bytes from 0x05CC,
+ *        TN1641) into buf. Must be called in STANDBY (after boot, before start).
+ */
+esp_err_t vl53l9_module_get_calib_data(vl53l9_module_t *h, uint8_t *buf);
 
 /** @brief Log FSM / command / FW / laser-driver error status (diagnostics). */
 void vl53l9_module_log_status(vl53l9_module_t *h, const char *why);
